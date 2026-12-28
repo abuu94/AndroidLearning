@@ -5,6 +5,10 @@ import retrofit2.Response
 import retrofit2.http.*
 
 interface ShopApiService {
+    // Health Check
+    @GET("health/")
+    suspend fun healthCheck(): HealthCheckResponseDto
+    
     // Auth
     @POST("auth/register/")
     suspend fun register(@Body body: RegisterRequestDto): AuthResponseDto

@@ -341,3 +341,9 @@ data class NotificationDto(
 )
 
 data class UnreadCountDto(@SerializedName("unread_count") val unreadCount: Int = 0)
+
+data class HealthCheckResponseDto(
+    val status: String,
+    val database: String,
+    val service: String
+)
