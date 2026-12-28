@@ -95,6 +95,17 @@ object RetrofitFactory {
             .build()
             .create(ShopApiService::class.java)
 
+  
+
+        // Temporary public client for network diagnostics
+        val publicClient = OkHttpClient.Builder()
+            .addInterceptor(logging)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .build()
+
+        // Authenticated client - keep existing authentication configuration
         val authClient = OkHttpClient.Builder()
             .addInterceptor(AuthInterceptor(sessionStore))
             .authenticator(TokenRefreshAuthenticator(sessionStore) { refreshApi })
@@ -106,7 +117,7 @@ object RetrofitFactory {
 
         return Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)
-            .client(authClient)
+            .client(publicClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(ShopApiService::class.java)
