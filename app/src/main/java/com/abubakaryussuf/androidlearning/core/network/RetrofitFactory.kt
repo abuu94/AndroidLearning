@@ -14,6 +14,7 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
+import android.util.Log
 
 class AuthInterceptor(private val sessionStore: SessionStore) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -74,8 +75,16 @@ class TokenRefreshAuthenticator(
     }
 }
 
+
+
 object RetrofitFactory {
+
+
     fun create(sessionStore: SessionStore): ShopApiService {
+        Log.d(
+            "ApiConfig",
+            "API_BASE_URL = ${BuildConfig.API_BASE_URL}"
+        )
         val logging = HttpLoggingInterceptor().apply {
             // Never log Authorization headers or sensitive credentials
             level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE

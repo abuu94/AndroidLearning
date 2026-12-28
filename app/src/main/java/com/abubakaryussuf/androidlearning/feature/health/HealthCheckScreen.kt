@@ -1,6 +1,7 @@
 
 package com.abubakaryussuf.androidlearning.feature.health
 
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,16 +27,54 @@ import androidx.lifecycle.viewModelScope
 import com.abubakaryussuf.androidlearning.core.common.AppResult
 import com.abubakaryussuf.androidlearning.data.remote.dto.HealthCheckResponseDto
 import com.abubakaryussuf.androidlearning.data.repository.HealthRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 
 data class HealthCheckUiState(
     val isLoading: Boolean = true,
     val error: String? = null,
     val response: HealthCheckResponseDto? = null,
 )
+
+private suspend fun runDirectOkHttpTest(): String =
+    withContext(Dispatchers.IO) {
+
+        val client = OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(15, TimeUnit.SECONDS)
+            .build()
+
+        val request = Request.Builder()
+            .url("http://10.0.2.2:8000/api/v1/health/")
+            .get()
+            .build()
+
+        try {
+            client.newCall(request).execute().use { response ->
+                val body = response.body?.string().orEmpty()
+
+                Log.d(
+                    "DirectOkHttpTest",
+                    "HTTP ${response.code}: $body"
+                )
+
+                "HTTP ${response.code}\n$body"
+            }
+        } catch (e: Exception) {
+            Log.e("DirectOkHttpTest", "Connection failed", e)
+            "ERROR: ${e.javaClass.simpleName}: ${e.message}"
+        } finally {
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
+    }
 
 class HealthCheckViewModel(
     private val healthRepository: HealthRepository,
@@ -72,6 +111,13 @@ class HealthCheckViewModel(
             }
         }
     }
+
+    fun testDirectOkHttp() {
+        viewModelScope.launch {
+            val result = runDirectOkHttpTest()
+            Log.d("DirectOkHttpTest", "Final result: $result")
+        }
+    }
 }
 
 @Composable
@@ -104,51 +150,49 @@ fun HealthCheckScreen(
                 modifier = Modifier.padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-               
-when {
-    state.isLoading -> {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            CircularProgressIndicator()
-            Text("Checking backend connection...")
-        }
-    }
+                when {
+                    state.isLoading -> {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            CircularProgressIndicator()
+                            Text("Checking backend connection...")
+                        }
+                    }
 
-    else -> {
-        val errorMessage = state.error
-        val response = state.response
+                    else -> {
+                        val errorMessage = state.error
+                        val response = state.response
 
-        when {
-            errorMessage != null -> {
-                Text(
-                    text = "Connection Failed",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.error,
-                )
+                        when {
+                            errorMessage != null -> {
+                                Text(
+                                    text = "Connection Failed",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
 
-                Text(
-                    text = errorMessage,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
+                                Text(
+                                    text = errorMessage,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
 
-            response != null -> {
-                Text(
-                    text = "Connection Successful",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                )
+                            response != null -> {
+                                Text(
+                                    text = "Connection Successful",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
 
-                Text("API Status: ${response.status}")
-                Text("Database: ${response.database}")
-                Text("Service: ${response.service}")
-            }
-        }
-    }
-}
-
+                                Text("API Status: ${response.status}")
+                                Text("Database: ${response.database}")
+                                Text("Service: ${response.service}")
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -160,6 +204,15 @@ when {
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text("Check Connection Again")
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        Button(
+            onClick = viewModel::testDirectOkHttp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Run Direct OkHttp Test")
         }
     }
 }
