@@ -9,6 +9,12 @@ import com.abubakaryussuf.androidlearning.data.remote.dto.*
 import com.abubakaryussuf.androidlearning.domain.model.*
 import java.util.UUID
 
+class HealthRepository(private val api: ShopApiService) {
+    suspend fun checkHealth(): AppResult<HealthCheckResponseDto> = safeApiCall {
+        api.healthCheck()
+    }
+}
+
 class AuthRepository(
     private val api: ShopApiService,
     private val sessionStore: SessionStore,

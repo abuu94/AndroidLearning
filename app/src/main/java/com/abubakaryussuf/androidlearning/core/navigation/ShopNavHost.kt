@@ -29,8 +29,11 @@ import com.abubakaryussuf.androidlearning.feature.home.HomeScreen
 import com.abubakaryussuf.androidlearning.feature.home.HomeViewModel
 import com.abubakaryussuf.androidlearning.feature.orders.*
 import com.abubakaryussuf.androidlearning.feature.profile.*
+import com.abubakaryussuf.androidlearning.feature.health.HealthCheckScreen
+import com.abubakaryussuf.androidlearning.feature.health.HealthCheckViewModel
 
 object Routes {
+    const val HEALTH_CHECK = "health_check"
     const val SPLASH = "splash"
     const val ONBOARDING = "onboarding"
     const val LOGIN = "login"
@@ -83,6 +86,14 @@ fun ShopNavHost(container: AppContainer) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = currentRoute in bottomTabs.map { it.route }
+
+    val healthFactory = remember {
+        viewModelFactory {
+            initializer {
+                HealthCheckViewModel(container.healthRepository)
+            }
+        }
+    }
 
     val authFactory = remember {
         viewModelFactory {
@@ -372,10 +383,17 @@ fun ShopNavHost(container: AppContainer) {
                     },
                 )
             }
+            composable(Routes.HEALTH_CHECK) {
+                val vm: HealthCheckViewModel = viewModel(factory = healthFactory)
+                HealthCheckScreen(viewModel = vm)
+            }
             composable(Routes.SETTINGS) {
                 SettingsScreen(
                     sessionStore = container.sessionStore,
                     onBack = { navController.popBackStack() },
+                    onHealthCheckClick = {
+                        navController.navigate(Routes.HEALTH_CHECK)
+                    },
                 )
             }
         }

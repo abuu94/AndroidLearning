@@ -19,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.Button
 import com.abubakaryussuf.androidlearning.BuildConfig
 import com.abubakaryussuf.androidlearning.core.common.AppResult
 import com.abubakaryussuf.androidlearning.core.datastore.SessionStore
@@ -267,6 +268,7 @@ private fun ProfileMenuItem(icon: ImageVector, title: String, subtitle: String, 
 fun SettingsScreen(
     sessionStore: SessionStore,
     onBack: () -> Unit,
+    onHealthCheckClick: () -> Unit,
 ) {
     val darkMode by sessionStore.darkModeFlow.collectAsState(initial = false)
     val scope = rememberCoroutineScope()
@@ -299,6 +301,15 @@ fun SettingsScreen(
                     Text("Debug Simulation: ${if (BuildConfig.ALLOW_PAYMENT_SIMULATION) "Enabled" else "Disabled"}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+
+            // Test Backend Connection Button
+            Button(
+                onClick = onHealthCheckClick,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Test Backend Connection")
+            }
+
         }
     }
 }
