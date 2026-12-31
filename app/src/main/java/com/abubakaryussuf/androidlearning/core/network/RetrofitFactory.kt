@@ -126,7 +126,7 @@ object RetrofitFactory {
 
         return Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)
-            .client(publicClient)
+            .client(authClient)
             .addConverterFactory(GsonConverterFactory.create())
             .build()
             .create(ShopApiService::class.java)
