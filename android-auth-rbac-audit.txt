@@ -1,0 +1,1159 @@
+﻿
+
+========== C:\Users\timmy\AndroidStudioProjects\AndroidLearning\app\src\main\java\com\abubakaryussuf\androidlearning\core\datastore\SessionStore.kt ==========
+
+package com.abubakaryussuf.androidlearning.core.datastore
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.runBlocking
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "shoplocal_prefs")
+
+class SessionStore(private val context: Context) {
+
+    private object Keys {
+        val ACCESS_TOKEN = stringPreferencesKey("access_token")
+        val REFRESH_TOKEN = stringPreferencesKey("refresh_token")
+        val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+        val DARK_MODE = booleanPreferencesKey("dark_mode")
+        val USER_EMAIL = stringPreferencesKey("user_email")
+    }
+
+    val isLoggedInFlow: Flow<Boolean> = context.dataStore.data.map {
+        !it[Keys.ACCESS_TOKEN].isNullOrBlank()
+    }
+
+    val onboardingDoneFlow: Flow<Boolean> = context.dataStore.data.map {
+        it[Keys.ONBOARDING_DONE] ?: false
+    }
+
+    val darkModeFlow: Flow<Boolean> = context.dataStore.data.map {
+        it[Keys.DARK_MODE] ?: false
+    }
+
+    fun getAccessTokenBlocking(): String? = runBlocking {
+        context.dataStore.data.first()[Keys.ACCESS_TOKEN]
+    }
+
+    fun getRefreshTokenBlocking(): String? = runBlocking {
+        context.dataStore.data.first()[Keys.REFRESH_TOKEN]
+    }
+
+    suspend fun saveTokens(access: String, refresh: String, email: String? = null) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ACCESS_TOKEN] = access
+            prefs[Keys.REFRESH_TOKEN] = refresh
+            if (email != null) prefs[Keys.USER_EMAIL] = email
+        }
+    }
+
+    suspend fun clearTokens() {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.ACCESS_TOKEN)
+            prefs.remove(Keys.REFRESH_TOKEN)
+            prefs.remove(Keys.USER_EMAIL)
+        }
+    }
+
+    suspend fun setOnboardingDone(done: Boolean) {
+        context.dataStore.edit { it[Keys.ONBOARDING_DONE] = done }
+    }
+
+    suspend fun setDarkMode(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DARK_MODE] = enabled }
+    }
+}
+
+
+========== C:\Users\timmy\AndroidStudioProjects\AndroidLearning\app\src\main\java\com\abubakaryussuf\androidlearning\core\navigation\ShopNavHost.kt ==========
+
+package com.abubakaryussuf.androidlearning.core.navigation
+
+import android.net.Uri
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.abubakaryussuf.androidlearning.di.AppContainer
+import com.abubakaryussuf.androidlearning.feature.addresses.AddressListScreen
+import com.abubakaryussuf.androidlearning.feature.auth.*
+import com.abubakaryussuf.androidlearning.feature.cart.CartScreen
+import com.abubakaryussuf.androidlearning.feature.cart.CartViewModel
+import com.abubakaryussuf.androidlearning.feature.cart.FavoritesScreen
+import com.abubakaryussuf.androidlearning.feature.catalog.*
+import com.abubakaryussuf.androidlearning.feature.checkout.*
+import com.abubakaryussuf.androidlearning.feature.home.HomeScreen
+import com.abubakaryussuf.androidlearning.feature.home.HomeViewModel
+import com.abubakaryussuf.androidlearning.feature.orders.*
+import com.abubakaryussuf.androidlearning.feature.profile.*
+import com.abubakaryussuf.androidlearning.feature.health.HealthCheckScreen
+import com.abubakaryussuf.androidlearning.feature.health.HealthCheckViewModel
+
+object Routes {
+    const val HEALTH_CHECK = "health_check"
+    const val SPLASH = "splash"
+    const val ONBOARDING = "onboarding"
+    const val LOGIN = "login"
+    const val REGISTER = "register"
+    const val FORGOT_PASSWORD = "forgot_password"
+    const val HOME = "home"
+    const val CATEGORIES = "categories"
+    const val PRODUCTS = "products?slug={slug}&title={title}"
+    const val SEARCH = "search"
+    const val PRODUCT_DETAIL = "product/{productId}"
+    const val FAVORITES = "favorites"
+    const val CART = "cart"
+    const val ADDRESSES = "addresses"
+    const val CHECKOUT = "checkout"
+    const val PAYMENT = "payment/{orderId}?method={method}&phone={phone}"
+    const val ORDER_CONFIRMATION = "order_confirmation/{orderId}"
+    const val ORDERS = "orders"
+    const val ORDER_DETAIL = "order/{orderId}"
+    const val DELIVERY_TRACKING = "delivery/{orderId}"
+    const val NOTIFICATIONS = "notifications"
+    const val PROFILE = "profile"
+    const val SETTINGS = "settings"
+
+    fun products(slug: String? = null, title: String = "All Products"): String {
+        val encodedTitle = Uri.encode(title)
+        return "products?slug=${slug.orEmpty()}&title=$encodedTitle"
+    }
+
+    fun productDetail(productId: String) = "product/$productId"
+    fun payment(orderId: String, method: String, phone: String = "") =
+        "payment/$orderId?method=${Uri.encode(method)}&phone=${Uri.encode(phone)}"
+    fun orderConfirmation(orderId: String) = "order_confirmation/$orderId"
+    fun orderDetail(orderId: String) = "order/$orderId"
+    fun deliveryTracking(orderId: String) = "delivery/$orderId"
+}
+
+private data class BottomNavTab(val route: String, val label: String, val icon: ImageVector)
+
+private val bottomTabs = listOf(
+    BottomNavTab(Routes.HOME, "Home", Icons.Default.Home),
+    BottomNavTab(Routes.FAVORITES, "Favorites", Icons.Default.Favorite),
+    BottomNavTab(Routes.CART, "Cart", Icons.Default.ShoppingCart),
+    BottomNavTab(Routes.ORDERS, "Orders", Icons.Default.ReceiptLong),
+    BottomNavTab(Routes.PROFILE, "Profile", Icons.Default.Person),
+)
+
+@Composable
+fun ShopNavHost(container: AppContainer) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val showBottomBar = currentRoute in bottomTabs.map { it.route }
+
+    val healthFactory = remember {
+        viewModelFactory {
+            initializer {
+                HealthCheckViewModel(container.healthRepository)
+            }
+        }
+    }
+
+    val authFactory = remember {
+        viewModelFactory {
+            initializer { AuthViewModel(container.authRepository, container.sessionStore) }
+        }
+    }
+    val homeFactory = remember {
+        viewModelFactory {
+            initializer { HomeViewModel(container.catalogRepository, container.notificationRepository) }
+        }
+    }
+    val cartFactory = remember {
+        viewModelFactory {
+            initializer { CartViewModel(container.cartRepository) }
+        }
+    }
+
+    Scaffold(
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar {
+                    bottomTabs.forEach { tab ->
+                        NavigationBarItem(
+                            selected = currentRoute == tab.route,
+                            onClick = {
+                                if (currentRoute != tab.route) {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(Routes.HOME) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                }
+                            },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) },
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = Routes.SPLASH,
+            modifier = Modifier.padding(innerPadding),
+        ) {
+            composable(Routes.SPLASH) {
+                SplashScreen(
+                    sessionStore = container.sessionStore,
+                    onNavigateOnboarding = {
+                        navController.navigate(Routes.ONBOARDING) { popUpTo(Routes.SPLASH) { inclusive = true } }
+                    },
+                    onNavigateLogin = {
+                        navController.navigate(Routes.LOGIN) { popUpTo(Routes.SPLASH) { inclusive = true } }
+                    },
+                    onNavigateHome = {
+                        navController.navigate(Routes.HOME) { popUpTo(Routes.SPLASH) { inclusive = true } }
+                    },
+                )
+            }
+            composable(Routes.ONBOARDING) {
+                val vm: AuthViewModel = viewModel(factory = authFactory)
+                OnboardingScreen(onFinish = {
+                    vm.completeOnboarding {
+                        navController.navigate(Routes.LOGIN) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
+                    }
+                })
+            }
+            composable(Routes.LOGIN) {
+                val vm: AuthViewModel = viewModel(factory = authFactory)
+                LoginScreen(
+                    viewModel = vm,
+                    onLoginSuccess = {
+                        navController.navigate(Routes.HOME) { popUpTo(Routes.LOGIN) { inclusive = true } }
+                    },
+                    onNavigateRegister = { navController.navigate(Routes.REGISTER) },
+                    onNavigateForgotPassword = { navController.navigate(Routes.FORGOT_PASSWORD) },
+                    onBrowseAsGuest = {
+                        navController.navigate(Routes.HOME) { popUpTo(Routes.LOGIN) { inclusive = true } }
+                    },
+                )
+            }
+            composable(Routes.REGISTER) {
+                val vm: AuthViewModel = viewModel(factory = authFactory)
+                RegisterScreen(
+                    viewModel = vm,
+                    onRegisterSuccess = {
+                        navController.navigate(Routes.HOME) { popUpTo(Routes.LOGIN) { inclusive = true } }
+                    },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.FORGOT_PASSWORD) {
+                val vm: AuthViewModel = viewModel(factory = authFactory)
+                ForgotPasswordScreen(viewModel = vm, onBack = { navController.popBackStack() })
+            }
+            composable(Routes.HOME) {
+                val vm: HomeViewModel = viewModel(factory = homeFactory)
+                HomeScreen(
+                    viewModel = vm,
+                    onProductClick = { navController.navigate(Routes.productDetail(it)) },
+                    onCategoryClick = { slug, name -> navController.navigate(Routes.products(slug, name)) },
+                    onSearchClick = { navController.navigate(Routes.SEARCH) },
+                    onSeeAllCategories = { navController.navigate(Routes.CATEGORIES) },
+                    onSeeAllProducts = { navController.navigate(Routes.products()) },
+                    onNotificationsClick = { navController.navigate(Routes.NOTIFICATIONS) },
+                )
+            }
+            composable(Routes.CATEGORIES) {
+                CategoriesScreen(
+                    catalogRepository = container.catalogRepository,
+                    onCategoryClick = { slug, name -> navController.navigate(Routes.products(slug, name)) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(
+                route = Routes.PRODUCTS,
+                arguments = listOf(
+                    navArgument("slug") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("title") { type = NavType.StringType; defaultValue = "All Products" },
+                ),
+            ) { entry ->
+                val slug = entry.arguments?.getString("slug")?.takeIf { it.isNotBlank() }
+                val title = entry.arguments?.getString("title") ?: "Products"
+                ProductListingScreen(
+                    title = title,
+                    categorySlug = slug,
+                    catalogRepository = container.catalogRepository,
+                    onProductClick = { navController.navigate(Routes.productDetail(it)) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.SEARCH) {
+                SearchScreen(
+                    catalogRepository = container.catalogRepository,
+                    onProductClick = { navController.navigate(Routes.productDetail(it)) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(
+                route = Routes.PRODUCT_DETAIL,
+                arguments = listOf(navArgument("productId") { type = NavType.StringType }),
+            ) { entry ->
+                val productId = entry.arguments?.getString("productId").orEmpty()
+                val detailFactory = remember(productId) {
+                    viewModelFactory {
+                        initializer {
+                            ProductDetailViewModel(
+                                productId,
+                                container.catalogRepository,
+                                container.cartRepository,
+                                container.wishlistRepository,
+                            )
+                        }
+                    }
+                }
+                val vm: ProductDetailViewModel = viewModel(factory = detailFactory)
+                ProductDetailScreen(
+                    viewModel = vm,
+                    onBack = { navController.popBackStack() },
+                    onGoToCart = { navController.navigate(Routes.CART) },
+                )
+            }
+            composable(Routes.FAVORITES) {
+                FavoritesScreen(
+                    wishlistRepository = container.wishlistRepository,
+                    onProductClick = { navController.navigate(Routes.productDetail(it)) },
+                    onBrowseClick = { navController.navigate(Routes.products()) },
+                )
+            }
+            composable(Routes.CART) {
+                val vm: CartViewModel = viewModel(factory = cartFactory)
+                CartScreen(
+                    viewModel = vm,
+                    onCheckoutClick = { navController.navigate(Routes.CHECKOUT) },
+                    onBrowseClick = { navController.navigate(Routes.products()) },
+                )
+            }
+            composable(Routes.ADDRESSES) {
+                AddressListScreen(
+                    addressRepository = container.addressRepository,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.CHECKOUT) {
+                CheckoutScreen(
+                    addressRepository = container.addressRepository,
+                    orderRepository = container.orderRepository,
+                    onManageAddresses = { navController.navigate(Routes.ADDRESSES) },
+                    onOrderCreated = { orderId, method, phone ->
+                        navController.navigate(Routes.payment(orderId, method, phone)) {
+                            popUpTo(Routes.CART)
+                        }
+                    },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(
+                route = Routes.PAYMENT,
+                arguments = listOf(
+                    navArgument("orderId") { type = NavType.StringType },
+                    navArgument("method") { type = NavType.StringType; defaultValue = "MOBILE_MONEY" },
+                    navArgument("phone") { type = NavType.StringType; defaultValue = "" },
+                ),
+            ) { entry ->
+                val orderId = entry.arguments?.getString("orderId").orEmpty()
+                val method = entry.arguments?.getString("method") ?: "MOBILE_MONEY"
+                val phone = entry.arguments?.getString("phone").orEmpty()
+                PaymentScreen(
+                    orderId = orderId,
+                    paymentMethod = method,
+                    initialPhone = phone,
+                    paymentRepository = container.paymentRepository,
+                    onPaymentComplete = { id ->
+                        navController.navigate(Routes.orderConfirmation(id)) {
+                            popUpTo(Routes.HOME)
+                        }
+                    },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(
+                route = Routes.ORDER_CONFIRMATION,
+                arguments = listOf(navArgument("orderId") { type = NavType.StringType }),
+            ) { entry ->
+                val orderId = entry.arguments?.getString("orderId").orEmpty()
+                OrderConfirmationScreen(
+                    orderId = orderId,
+                    onViewOrder = { id ->
+                        navController.navigate(Routes.orderDetail(id)) {
+                            popUpTo(Routes.HOME)
+                        }
+                    },
+                    onContinueShopping = {
+                        navController.navigate(Routes.HOME) { popUpTo(Routes.HOME) { inclusive = true } }
+                    },
+                )
+            }
+            composable(Routes.ORDERS) {
+                OrderHistoryScreen(
+                    orderRepository = container.orderRepository,
+                    onOrderClick = { navController.navigate(Routes.orderDetail(it)) },
+                    onBrowseClick = { navController.navigate(Routes.products()) },
+                )
+            }
+            composable(
+                route = Routes.ORDER_DETAIL,
+                arguments = listOf(navArgument("orderId") { type = NavType.StringType }),
+            ) { entry ->
+                val orderId = entry.arguments?.getString("orderId").orEmpty()
+                OrderDetailScreen(
+                    orderId = orderId,
+                    orderRepository = container.orderRepository,
+                    onTrackDelivery = { navController.navigate(Routes.deliveryTracking(it)) },
+                    onPayNow = { id, method -> navController.navigate(Routes.payment(id, method)) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(
+                route = Routes.DELIVERY_TRACKING,
+                arguments = listOf(navArgument("orderId") { type = NavType.StringType }),
+            ) { entry ->
+                val orderId = entry.arguments?.getString("orderId").orEmpty()
+                DeliveryTrackingScreen(
+                    orderId = orderId,
+                    deliveryRepository = container.deliveryRepository,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.NOTIFICATIONS) {
+                NotificationsScreen(
+                    notificationRepository = container.notificationRepository,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(Routes.PROFILE) {
+                ProfileScreen(
+                    profileRepository = container.profileRepository,
+                    authRepository = container.authRepository,
+                    onManageAddresses = { navController.navigate(Routes.ADDRESSES) },
+                    onNotificationsClick = { navController.navigate(Routes.NOTIFICATIONS) },
+                    onSettingsClick = { navController.navigate(Routes.SETTINGS) },
+                    onLoggedOut = {
+                        navController.navigate(Routes.LOGIN) {
+                            popUpTo(0) { inclusive = true }
+                        }
+                    },
+                )
+            }
+            composable(Routes.HEALTH_CHECK) {
+                val vm: HealthCheckViewModel = viewModel(factory = healthFactory)
+                HealthCheckScreen(viewModel = vm)
+            }
+            composable(Routes.SETTINGS) {
+                SettingsScreen(
+                    sessionStore = container.sessionStore,
+                    onBack = { navController.popBackStack() },
+                    onHealthCheckClick = {
+                        navController.navigate(Routes.HEALTH_CHECK)
+                    },
+                )
+            }
+        }
+    }
+}
+
+
+========== C:\Users\timmy\AndroidStudioProjects\AndroidLearning\app\src\main\java\com\abubakaryussuf\androidlearning\core\network\RetrofitFactory.kt ==========
+
+package com.abubakaryussuf.androidlearning.core.network
+
+import com.abubakaryussuf.androidlearning.BuildConfig
+import com.abubakaryussuf.androidlearning.core.datastore.SessionStore
+import com.abubakaryussuf.androidlearning.data.remote.dto.RefreshRequestDto
+import kotlinx.coroutines.runBlocking
+import okhttp3.Authenticator
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.Route
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import java.util.concurrent.TimeUnit
+import android.util.Log
+
+class AuthInterceptor(private val sessionStore: SessionStore) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val original = chain.request()
+        val path = original.url.encodedPath
+        if (path.endsWith("/auth/login/") || path.endsWith("/auth/register/") || path.endsWith("/auth/token/refresh/")) {
+            return chain.proceed(original)
+        }
+        val token = sessionStore.getAccessTokenBlocking()
+        val req = if (!token.isNullOrBlank()) {
+            original.newBuilder()
+                .header("Authorization", "Bearer $token")
+                .build()
+        } else {
+            original
+        }
+        return chain.proceed(req)
+    }
+}
+
+class TokenRefreshAuthenticator(
+    private val sessionStore: SessionStore,
+    private val refreshApiProvider: () -> ShopApiService,
+) : Authenticator {
+    @Synchronized
+    override fun authenticate(route: Route?, response: Response): Request? {
+        if (responseCount(response) >= 2) return null
+        val path = response.request.url.encodedPath
+        if (path.contains("/auth/token/refresh/") || path.contains("/auth/login/")) return null
+
+        val refreshToken = sessionStore.getRefreshTokenBlocking() ?: return null
+        return try {
+            val refreshResp = refreshApiProvider().refreshTokenSync(RefreshRequestDto(refreshToken)).execute()
+            val body = refreshResp.body()
+            if (refreshResp.isSuccessful && body != null && body.access.isNotBlank()) {
+                val newRefresh = body.refresh ?: refreshToken
+                runBlocking { sessionStore.saveTokens(body.access, newRefresh) }
+                response.request.newBuilder()
+                    .header("Authorization", "Bearer ${body.access}")
+                    .build()
+            } else {
+                runBlocking { sessionStore.clearTokens() }
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun responseCount(response: Response): Int {
+        var result = 1
+        var prior = response.priorResponse
+        while (prior != null) {
+            result++
+            prior = prior.priorResponse
+        }
+        return result
+    }
+}
+
+
+
+object RetrofitFactory {
+
+
+    fun create(sessionStore: SessionStore): ShopApiService {
+        Log.d(
+            "ApiConfig",
+            "API_BASE_URL = ${BuildConfig.API_BASE_URL}"
+        )
+        val logging = HttpLoggingInterceptor().apply {
+            // Never log Authorization headers or sensitive credentials
+            level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC else HttpLoggingInterceptor.Level.NONE
+            redactHeader("Authorization")
+        }
+
+        val plainClient = OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .build()
+
+        val refreshApi = Retrofit.Builder()
+            .baseUrl(BuildConfig.API_BASE_URL)
+            .client(plainClient)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(ShopApiService::class.java)
+
+  
+
+        // Temporary public client for network diagnostics
+        val publicClient = OkHttpClient.Builder()
+            .addInterceptor(logging)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .build()
+
+        // Authenticated client - keep existing authentication configuration
+        val authClient = OkHttpClient.Builder()
+            .addInterceptor(AuthInterceptor(sessionStore))
+            .authenticator(TokenRefreshAuthenticator(sessionStore) { refreshApi })
+            .addInterceptor(logging)
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(25, TimeUnit.SECONDS)
+            .build()
+
+        return Retrofit.Builder()
+            .baseUrl(BuildConfig.API_BASE_URL)
+            .client(authClient)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(ShopApiService::class.java)
+    }
+}
+
+
+========== C:\Users\timmy\AndroidStudioProjects\AndroidLearning\app\src\main\java\com\abubakaryussuf\androidlearning\data\mapper\Mappers.kt ==========
+
+package com.abubakaryussuf.androidlearning.data.mapper
+
+import com.abubakaryussuf.androidlearning.data.remote.dto.*
+import com.abubakaryussuf.androidlearning.domain.model.*
+
+fun CustomerProfileDto.toDomain() = UserProfile(
+    id = id,
+    email = email,
+    firstName = firstName,
+    lastName = lastName,
+    fullName = fullName.ifBlank { "$firstName $lastName".trim().ifBlank { email } },
+    phoneNumber = phoneNumber,
+    role = role,
+    profileImageUrl = profileImage,
+    smsEnabled = smsNotificationsEnabled,
+    emailEnabled = emailNotificationsEnabled,
+)
+
+fun CategoryDto.toDomain() = Category(
+    id = id,
+    name = name,
+    slug = slug,
+    description = description,
+    imageUrl = image,
+    productCount = productCount,
+)
+
+fun ProductDto.toDomain(): Product {
+    val gallery = images.mapNotNull { it.url }.filter { it.isNotBlank() }
+    val allImages = if (gallery.isNotEmpty()) gallery else listOfNotNull(primaryImageUrl)
+    return Product(
+        id = id,
+        name = name,
+        slug = slug,
+        sku = sku,
+        shortDescription = shortDescription,
+        description = description.ifBlank { shortDescription },
+        brand = brand,
+        categoryName = category?.name.orEmpty(),
+        categorySlug = category?.slug.orEmpty(),
+        price = price,
+        salePrice = salePrice,
+        effectivePrice = effectivePrice,
+        isOnSale = isOnSale,
+        discountPercent = discountPercent,
+        primaryImageUrl = primaryImageUrl ?: allImages.firstOrNull(),
+        imageUrls = allImages,
+        availableQuantity = availableQuantity,
+        isInStock = isInStock,
+        isLowStock = isLowStock,
+        isFeatured = isFeatured,
+        rating = averageRating,
+        reviewCount = reviewCount,
+    )
+}
+
+fun CartDto.toDomain() = Cart(
+    items = items.map {
+        CartItem(
+            id = it.id,
+            productId = it.productId,
+            productName = it.productName,
+            sku = it.sku,
+            unitPrice = it.unitPrice,
+            regularPrice = it.regularPrice,
+            quantity = it.quantity,
+            lineTotal = it.lineTotal,
+            imageUrl = it.primaryImageUrl,
+            availableQuantity = it.availableQuantity,
+            isAvailable = it.isAvailable,
+        )
+    },
+    totalItems = totalItems,
+    subtotal = subtotal,
+    currency = currency,
+)
+
+fun AddressDto.toDomain() = Address(
+    id = id,
+    label = label.ifBlank { "Address" },
+    fullName = fullName,
+    phoneNumber = phoneNumber,
+    region = region,
+    district = district,
+    ward = ward,
+    street = street,
+    deliveryInstructions = deliveryInstructions,
+    isDefault = isDefault,
+)
+
+fun CheckoutPreviewResponseDto.toDomain() = CheckoutPreview(
+    currency = currency,
+    subtotal = subtotal,
+    deliveryFee = deliveryFee,
+    discountAmount = discountAmount,
+    totalAmount = totalAmount,
+    zoneName = deliveryZone?.name,
+    estimatedHours = deliveryZone?.estimatedHours,
+    itemCount = itemCount,
+)
+
+fun OrderDto.toDomain(): Order {
+    val addr = shippingAddressSnapshot
+    val addrText = if (addr != null) {
+        listOfNotNull(
+            addr["street"],
+            addr["ward"]?.takeIf { it.isNotBlank() },
+            addr["district"],
+            addr["region"],
+        ).joinToString(", ")
+    } else ""
+    return Order(
+        id = id,
+        orderNumber = orderNumber,
+        status = status,
+        paymentStatus = paymentStatus,
+        paymentMethod = paymentMethod,
+        deliveryStatus = deliveryStatus,
+        currency = currency,
+        subtotal = subtotal,
+        deliveryFee = deliveryFee,
+        totalAmount = totalAmount,
+        itemCount = itemCount,
+        zoneName = deliveryZoneName,
+        addressSummary = addrText,
+        notes = notes,
+        createdAt = createdAt,
+        items = items.map {
+            OrderItem(
+                id = it.id,
+                productName = it.productName,
+                sku = it.productSku,
+                unitPrice = it.unitPrice,
+                quantity = it.quantity,
+                lineTotal = it.lineTotal,
+                imageUrl = it.productImageUrl,
+            )
+        },
+        statusHistory = statusHistory.map {
+            StatusStep(it.previousStatus, it.newStatus, it.note, it.createdAt)
+        },
+    )
+}
+
+fun PaymentDto.toDomain() = PaymentInfo(
+    id = id,
+    orderId = order,
+    orderNumber = orderNumber,
+    provider = provider,
+    method = paymentMethod,
+    amount = amount,
+    currency = currency,
+    phoneNumber = phoneNumber,
+    status = status,
+    reference = providerReference,
+    message = instructions?.get("message").orEmpty(),
+    failureReason = failureReason,
+)
+
+fun DeliveryDto.toDomain() = DeliveryTracking(
+    id = id,
+    orderId = order,
+    orderNumber = orderNumber,
+    trackingCode = trackingCode,
+    zoneName = zoneName,
+    staffName = staffName,
+    staffPhone = staffPhone,
+    status = status,
+    deliveryFee = deliveryFee,
+    recipientName = recipientName,
+    recipientPhone = recipientPhone,
+    failureReason = failureReason,
+    statusHistory = statusHistory.map {
+        StatusStep(it.previousStatus, it.newStatus, it.note, it.createdAt)
+    },
+)
+
+fun NotificationDto.toDomain() = AppNotification(
+    id = id,
+    category = category,
+    title = title,
+    body = body,
+    isRead = isRead,
+    createdAt = createdAt,
+)
+
+
+========== C:\Users\timmy\AndroidStudioProjects\AndroidLearning\app\src\main\java\com\abubakaryussuf\androidlearning\data\remote\dto\ApiDtos.kt ==========
+
+package com.abubakaryussuf.androidlearning.data.remote.dto
+
+import com.google.gson.annotations.SerializedName
+
+data class PaginatedResponseDto<T>(
+    val count: Int = 0,
+    val next: String? = null,
+    val previous: String? = null,
+    val results: List<T> = emptyList(),
+)
+
+// Auth & User
+data class UserDto(
+    val id: String = "",
+    val email: String = "",
+    @SerializedName("phone_number") val phoneNumber: String = "",
+    @SerializedName("first_name") val firstName: String = "",
+    @SerializedName("last_name") val lastName: String = "",
+    @SerializedName("full_name") val fullName: String = "",
+    val role: String = "CUSTOMER",
+    @SerializedName("is_active") val isActive: Boolean = true,
+    @SerializedName("email_verified") val emailVerified: Boolean = false,
+)
+
+data class AuthResponseDto(
+    val access: String = "",
+    val refresh: String = "",
+    val user: UserDto? = null,
+)
+
+data class TokenRefreshResponseDto(
+    val access: String = "",
+    val refresh: String? = null,
+)
+
+data class RegisterRequestDto(
+    val email: String,
+    val password: String,
+    @SerializedName("password_confirm") val passwordConfirm: String,
+    @SerializedName("first_name") val firstName: String,
+    @SerializedName("last_name") val lastName: String,
+    @SerializedName("phone_number") val phoneNumber: String,
+)
+
+data class LoginRequestDto(val email: String, val password: String)
+data class RefreshRequestDto(val refresh: String)
+data class LogoutRequestDto(val refresh: String)
+data class PasswordResetRequestDto(val email: String)
+data class PasswordChangeRequestDto(
+    @SerializedName("old_password") val oldPassword: String,
+    @SerializedName("new_password") val newPassword: String,
+)
+data class DetailResponseDto(val detail: String = "")
+
+// Customer Profile
+data class CustomerProfileDto(
+    val id: String = "",
+    @SerializedName("user_id") val userId: String = "",
+    val email: String = "",
+    val role: String = "CUSTOMER",
+    @SerializedName("first_name") val firstName: String = "",
+    @SerializedName("last_name") val lastName: String = "",
+    @SerializedName("full_name") val fullName: String = "",
+    @SerializedName("phone_number") val phoneNumber: String = "",
+    @SerializedName("profile_image") val profileImage: String? = null,
+    @SerializedName("preferred_language") val preferredLanguage: String = "en",
+    @SerializedName("sms_notifications_enabled") val smsNotificationsEnabled: Boolean = true,
+    @SerializedName("email_notifications_enabled") val emailNotificationsEnabled: Boolean = true,
+)
+
+data class UpdateProfileRequestDto(
+    @SerializedName("first_name") val firstName: String? = null,
+    @SerializedName("last_name") val lastName: String? = null,
+    @SerializedName("phone_number") val phoneNumber: String? = null,
+    @SerializedName("sms_notifications_enabled") val smsNotificationsEnabled: Boolean? = null,
+    @SerializedName("email_notifications_enabled") val emailNotificationsEnabled: Boolean? = null,
+)
+
+// Catalog & Categories
+data class CategoryDto(
+    val id: String = "",
+    val name: String = "",
+    val slug: String = "",
+    val description: String = "",
+    val image: String? = null,
+    @SerializedName("product_count") val productCount: Int = 0,
+)
+
+data class ProductCategorySummaryDto(
+    val id: String = "",
+    val name: String = "",
+    val slug: String = "",
+)
+
+data class ProductImageDto(
+    val id: String = "",
+    val url: String? = null,
+    @SerializedName("alt_text") val altText: String = "",
+    @SerializedName("is_primary") val isPrimary: Boolean = false,
+)
+
+data class ProductDto(
+    val id: String = "",
+    val name: String = "",
+    val slug: String = "",
+    val sku: String = "",
+    @SerializedName("short_description") val shortDescription: String = "",
+    val description: String = "",
+    val brand: String = "",
+    val category: ProductCategorySummaryDto? = null,
+    val price: String = "0.00",
+    @SerializedName("sale_price") val salePrice: String? = null,
+    @SerializedName("effective_price") val effectivePrice: String = "0.00",
+    @SerializedName("is_on_sale") val isOnSale: Boolean = false,
+    @SerializedName("discount_percent") val discountPercent: Int = 0,
+    @SerializedName("primary_image_url") val primaryImageUrl: String? = null,
+    @SerializedName("available_quantity") val availableQuantity: Int = 0,
+    @SerializedName("is_in_stock") val isInStock: Boolean = false,
+    @SerializedName("is_low_stock") val isLowStock: Boolean = false,
+    @SerializedName("is_featured") val isFeatured: Boolean = false,
+    @SerializedName("average_rating") val averageRating: String = "0.00",
+    @SerializedName("review_count") val reviewCount: Int = 0,
+    val images: List<ProductImageDto> = emptyList(),
+)
+
+// Cart
+data class CartItemDto(
+    val id: String = "",
+    @SerializedName("product_id") val productId: String = "",
+    @SerializedName("product_name") val productName: String = "",
+    @SerializedName("product_slug") val productSlug: String = "",
+    val sku: String = "",
+    @SerializedName("regular_price") val regularPrice: String = "0.00",
+    @SerializedName("unit_price") val unitPrice: String = "0.00",
+    val quantity: Int = 1,
+    @SerializedName("line_total") val lineTotal: String = "0.00",
+    @SerializedName("primary_image_url") val primaryImageUrl: String? = null,
+    @SerializedName("available_quantity") val availableQuantity: Int = 0,
+    @SerializedName("is_available") val isAvailable: Boolean = true,
+)
+
+data class CartDto(
+    val id: String = "",
+    val items: List<CartItemDto> = emptyList(),
+    @SerializedName("total_items") val totalItems: Int = 0,
+    val subtotal: String = "0.00",
+    val currency: String = "TZS",
+)
+
+data class AddCartItemRequestDto(
+    @SerializedName("product_id") val productId: String,
+    val quantity: Int = 1,
+)
+
+data class UpdateCartItemRequestDto(val quantity: Int)
+
+// Wishlist
+data class WishlistItemDto(
+    val id: String = "",
+    val product: ProductDto,
+)
+
+data class WishlistWriteRequestDto(@SerializedName("product_id") val productId: String)
+data class WishlistStatusDto(
+    @SerializedName("product_id") val productId: String = "",
+    @SerializedName("is_favorite") val isFavorite: Boolean = false,
+)
+
+// Addresses
+data class AddressDto(
+    val id: String = "",
+    val label: String = "Home",
+    @SerializedName("full_name") val fullName: String = "",
+    @SerializedName("phone_number") val phoneNumber: String = "",
+    val region: String = "",
+    val district: String = "",
+    val ward: String = "",
+    val street: String = "",
+    @SerializedName("delivery_instructions") val deliveryInstructions: String = "",
+    @SerializedName("is_default") val isDefault: Boolean = false,
+)
+
+data class AddressRequestDto(
+    val label: String,
+    @SerializedName("full_name") val fullName: String,
+    @SerializedName("phone_number") val phoneNumber: String,
+    val region: String,
+    val district: String,
+    val ward: String,
+    val street: String,
+    @SerializedName("delivery_instructions") val deliveryInstructions: String,
+    @SerializedName("is_default") val isDefault: Boolean,
+)
+
+// Checkout
+data class CheckoutPreviewRequestDto(
+    @SerializedName("address_id") val addressId: String,
+    @SerializedName("delivery_zone_id") val deliveryZoneId: String? = null,
+)
+
+data class DeliveryZoneSummaryDto(
+    val id: String = "",
+    val name: String = "",
+    @SerializedName("estimated_hours") val estimatedHours: Int = 24,
+)
+
+data class CheckoutPreviewResponseDto(
+    val currency: String = "TZS",
+    val subtotal: String = "0.00",
+    @SerializedName("delivery_fee") val deliveryFee: String = "0.00",
+    @SerializedName("discount_amount") val discountAmount: String = "0.00",
+    @SerializedName("total_amount") val totalAmount: String = "0.00",
+    @SerializedName("delivery_zone") val deliveryZone: DeliveryZoneSummaryDto? = null,
+    @SerializedName("item_count") val itemCount: Int = 0,
+)
+
+data class CheckoutRequestDto(
+    @SerializedName("address_id") val addressId: String,
+    @SerializedName("delivery_zone_id") val deliveryZoneId: String? = null,
+    @SerializedName("payment_method") val paymentMethod: String,
+    val notes: String = "",
+)
+
+data class CheckoutSubmitResponseDto(
+    @SerializedName("idempotent_replay") val idempotentReplay: Boolean = false,
+    val order: OrderDto,
+)
+
+// Orders
+data class OrderItemDto(
+    val id: String = "",
+    val product: String? = null,
+    @SerializedName("product_name") val productName: String = "",
+    @SerializedName("product_sku") val productSku: String = "",
+    @SerializedName("unit_price") val unitPrice: String = "0.00",
+    val quantity: Int = 1,
+    @SerializedName("line_total") val lineTotal: String = "0.00",
+    @SerializedName("product_image_url") val productImageUrl: String = "",
+)
+
+data class OrderStatusHistoryDto(
+    val id: String = "",
+    @SerializedName("previous_status") val previousStatus: String = "",
+    @SerializedName("new_status") val newStatus: String = "",
+    val note: String = "",
+    @SerializedName("created_at") val createdAt: String = "",
+)
+
+data class OrderDto(
+    val id: String = "",
+    @SerializedName("order_number") val orderNumber: String = "",
+    val status: String = "PENDING",
+    @SerializedName("payment_status") val paymentStatus: String = "PENDING",
+    @SerializedName("payment_method") val paymentMethod: String = "MOBILE_MONEY",
+    @SerializedName("delivery_status") val deliveryStatus: String? = null,
+    val currency: String = "TZS",
+    val subtotal: String = "0.00",
+    @SerializedName("delivery_fee") val deliveryFee: String = "0.00",
+    @SerializedName("discount_amount") val discountAmount: String = "0.00",
+    @SerializedName("total_amount") val totalAmount: String = "0.00",
+    @SerializedName("item_count") val itemCount: Int = 0,
+    @SerializedName("delivery_zone_name") val deliveryZoneName: String = "",
+    @SerializedName("shipping_address_snapshot") val shippingAddressSnapshot: Map<String, String>? = null,
+    val notes: String = "",
+    @SerializedName("created_at") val createdAt: String = "",
+    val items: List<OrderItemDto> = emptyList(),
+    @SerializedName("status_history") val statusHistory: List<OrderStatusHistoryDto> = emptyList(),
+)
+
+data class CancelOrderRequestDto(val reason: String = "")
+
+// Payments
+data class PaymentDto(
+    val id: String = "",
+    val order: String = "",
+    @SerializedName("order_number") val orderNumber: String = "",
+    val provider: String = "",
+    @SerializedName("payment_method") val paymentMethod: String = "",
+    val amount: String = "0.00",
+    val currency: String = "TZS",
+    @SerializedName("phone_number") val phoneNumber: String = "",
+    val status: String = "PENDING",
+    @SerializedName("provider_reference") val providerReference: String = "",
+    val instructions: Map<String, String>? = null,
+    @SerializedName("failure_reason") val failureReason: String = "",
+    @SerializedName("paid_at") val paidAt: String? = null,
+)
+
+data class InitiatePaymentRequestDto(
+    @SerializedName("order_id") val orderId: String,
+    @SerializedName("phone_number") val phoneNumber: String = "",
+    @SerializedName("payment_method") val paymentMethod: String? = null,
+)
+
+data class SimulatePaymentRequestDto(val outcome: String)
+
+// Delivery
+data class DeliveryZoneDto(
+    val id: String = "",
+    val name: String = "",
+    val region: String = "",
+    @SerializedName("delivery_fee") val deliveryFee: String = "0.00",
+    @SerializedName("estimated_hours") val estimatedHours: Int = 24,
+)
+
+data class DeliveryStatusHistoryDto(
+    val id: String = "",
+    @SerializedName("previous_status") val previousStatus: String = "",
+    @SerializedName("new_status") val newStatus: String = "",
+    val note: String = "",
+    @SerializedName("created_at") val createdAt: String = "",
+)
+
+data class DeliveryDto(
+    val id: String = "",
+    val order: String = "",
+    @SerializedName("order_number") val orderNumber: String = "",
+    @SerializedName("tracking_code") val trackingCode: String = "",
+    @SerializedName("zone_name") val zoneName: String? = null,
+    @SerializedName("staff_name") val staffName: String? = null,
+    @SerializedName("staff_phone") val staffPhone: String? = null,
+    val status: String = "PENDING",
+    @SerializedName("delivery_fee") val deliveryFee: String = "0.00",
+    @SerializedName("recipient_name") val recipientName: String = "",
+    @SerializedName("recipient_phone") val recipientPhone: String = "",
+    @SerializedName("failure_reason") val failureReason: String = "",
+    @SerializedName("delivered_at") val deliveredAt: String? = null,
+    @SerializedName("status_history") val statusHistory: List<DeliveryStatusHistoryDto> = emptyList(),
+)
+
+// Notifications
+data class NotificationDto(
+    val id: String = "",
+    val category: String = "SYSTEM",
+    val channel: String = "IN_APP",
+    val title: String = "",
+    val body: String = "",
+    val status: String = "DELIVERED",
+    @SerializedName("is_read") val isRead: Boolean = false,
+    @SerializedName("created_at") val createdAt: String = "",
+)
+
+data class UnreadCountDto(@SerializedName("unread_count") val unreadCount: Int = 0)
+
+data class HealthCheckResponseDto(
+    val status: String,
+    val database: String,
+    val service: String
+)

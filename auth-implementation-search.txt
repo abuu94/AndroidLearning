@@ -1,0 +1,105 @@
+﻿
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\datastore\SessionStore.kt:44:        context.dataStore.data.first()[Keys.REFRESH_TOKEN]
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\datastore\SessionStore.kt:45:    }
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\datastore\SessionStore.kt:46:
+> app\src\main\java\com\abubakaryussuf\androidlearning\core\datastore\SessionStore.kt:47:    suspend fun saveTokens(access: String, refresh: String, email: String? = null) {
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\datastore\SessionStore.kt:48:        context.dataStore.edit { prefs ->
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\datastore\SessionStore.kt:49:            prefs[Keys.ACCESS_TOKEN] = access
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\datastore\SessionStore.kt:50:            prefs[Keys.REFRESH_TOKEN] = refresh
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\datastore\SessionStore.kt:51:            if (email != null) prefs[Keys.USER_EMAIL] = email
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\datastore\SessionStore.kt:52:        }
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\datastore\SessionStore.kt:53:    }
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\datastore\SessionStore.kt:54:
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\datastore\SessionStore.kt:55:    suspend fun clearTokens() {
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\RetrofitFactory.kt:51:            val body = refreshResp.body()
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\RetrofitFactory.kt:52:            if (refreshResp.isSuccessful && body != null && body.access.isNotBlank()) {
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\RetrofitFactory.kt:53:                val newRefresh = body.refresh ?: refreshToken
+> app\src\main\java\com\abubakaryussuf\androidlearning\core\network\RetrofitFactory.kt:54:                runBlocking { sessionStore.saveTokens(body.access, newRefresh) }
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\RetrofitFactory.kt:55:                response.request.newBuilder()
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\RetrofitFactory.kt:56:                    .header("Authorization", "Bearer ${body.access}")
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\RetrofitFactory.kt:57:                    .build()
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\RetrofitFactory.kt:58:            } else {
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\RetrofitFactory.kt:59:                runBlocking { sessionStore.clearTokens() }
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\RetrofitFactory.kt:60:                null
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\RetrofitFactory.kt:61:            }
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\RetrofitFactory.kt:62:        } catch (_: Exception) {
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\ShopApiService.kt:14:    suspend fun register(@Body body: RegisterRequestDto): AuthResponseDto
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\ShopApiService.kt:15:
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\ShopApiService.kt:16:    @POST("auth/login/")
+> app\src\main\java\com\abubakaryussuf\androidlearning\core\network\ShopApiService.kt:17:    suspend fun login(@Body body: LoginRequestDto): AuthResponseDto
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\ShopApiService.kt:18:
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\ShopApiService.kt:19:    @POST("auth/token/refresh/")
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\ShopApiService.kt:20:    fun refreshTokenSync(@Body body: RefreshRequestDto): retrofit2.Call<TokenRefreshResponseDto>
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\ShopApiService.kt:21:
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\ShopApiService.kt:22:    @POST("auth/logout/")
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\ShopApiService.kt:23:    suspend fun logout(@Body body: LogoutRequestDto): DetailResponseDto
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\ShopApiService.kt:24:
+  app\src\main\java\com\abubakaryussuf\androidlearning\core\network\ShopApiService.kt:25:    @POST("auth/password-reset/")
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:15:    }
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:16:}
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:17:
+> app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:18:class AuthRepository(
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:19:    private val api: ShopApiService,
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:20:    private val sessionStore: SessionStore,
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:21:) {
+> app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:22:    suspend fun login(email: String, password: String): AppResult<UserDto?> = safeApiCall {
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:23:        val res = api.login(LoginRequestDto(email.trim(), password))
+> app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:24:        sessionStore.saveTokens(res.access, res.refresh, email.trim())
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:25:        res.user
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:26:    }
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:27:
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:28:    suspend fun register(
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:29:        firstName: String,
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:30:        lastName: String,
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:31:        email: String,
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:32:        phone: String,
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:43:                phoneNumber = phone.trim(),
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:44:            )
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:45:        )
+> app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:46:        sessionStore.saveTokens(res.access, res.refresh, email.trim())
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:47:        res.user
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:48:    }
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:49:
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:50:    suspend fun requestPasswordReset(email: String): AppResult<String> = safeApiCall {
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:51:        api.requestPasswordReset(PasswordResetRequestDto(email.trim())).detail
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:52:    }
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:53:
+  app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt:54:    suspend fun logout() {
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:41:    val authSuccess: Boolean = false,
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:42:)
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:43:
+> app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:44:class AuthViewModel(
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:45:    private val authRepository: AuthRepository,
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:46:    private val sessionStore: SessionStore,
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:47:) : ViewModel() {
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:48:    private val _uiState = MutableStateFlow(AuthUiState())
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:49:    val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:50:
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:51:    fun clearMessages() {
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:52:        _uiState.value = _uiState.value.copy(error = null, infoMessage = null)
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:56:        _uiState.value = _uiState.value.copy(authSuccess = false)
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:57:    }
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:58:
+> app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:59:    fun login(email: String, password: String) {
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:60:        if (email.isBlank() || password.isBlank()) {
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:61:            _uiState.value = AuthUiState(error = "Please enter both email and password.")
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:62:            return
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:63:        }
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:64:        viewModelScope.launch {
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:65:            _uiState.value = AuthUiState(isLoading = true)
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:66:            when (val res = authRepository.login(email, password)) {
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:67:                is AppResult.Success -> _uiState.value = AuthUiState(authSuccess = true)
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:260:}
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:261:
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:262:@Composable
+> app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:263:fun LoginScreen(
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:264:    viewModel: AuthViewModel,
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:265:    onLoginSuccess: () -> Unit,
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:266:    onNavigateRegister: () -> Unit,
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:267:    onNavigateForgotPassword: () -> Unit,
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:268:    onBrowseAsGuest: () -> Unit,
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:269:) {
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:270:    val state by viewModel.uiState.collectAsState()
+  app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt:271:    var email by remember { mutableStateOf("") }
+
+

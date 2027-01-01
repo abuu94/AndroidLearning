@@ -1,0 +1,957 @@
+﻿
+========== app\src\main\java\com\abubakaryussuf\androidlearning\data\repository\Repositories.kt ==========
+
+package com.abubakaryussuf.androidlearning.data.repository
+
+import com.abubakaryussuf.androidlearning.core.common.AppResult
+import com.abubakaryussuf.androidlearning.core.common.safeApiCall
+import com.abubakaryussuf.androidlearning.core.datastore.SessionStore
+import com.abubakaryussuf.androidlearning.core.network.ShopApiService
+import com.abubakaryussuf.androidlearning.data.mapper.toDomain
+import com.abubakaryussuf.androidlearning.data.remote.dto.*
+import com.abubakaryussuf.androidlearning.domain.model.*
+import java.util.UUID
+
+class HealthRepository(private val api: ShopApiService) {
+    suspend fun checkHealth(): AppResult<HealthCheckResponseDto> = safeApiCall {
+        api.healthCheck()
+    }
+}
+
+class AuthRepository(
+    private val api: ShopApiService,
+    private val sessionStore: SessionStore,
+) {
+    suspend fun login(email: String, password: String): AppResult<UserDto?> = safeApiCall {
+        val res = api.login(LoginRequestDto(email.trim(), password))
+        sessionStore.saveTokens(res.access, res.refresh, email.trim())
+        res.user
+    }
+
+    suspend fun register(
+        firstName: String,
+        lastName: String,
+        email: String,
+        phone: String,
+        password: String,
+        confirmPassword: String,
+    ): AppResult<UserDto?> = safeApiCall {
+        val res = api.register(
+            RegisterRequestDto(
+                email = email.trim(),
+                password = password,
+                passwordConfirm = confirmPassword,
+                firstName = firstName.trim(),
+                lastName = lastName.trim(),
+                phoneNumber = phone.trim(),
+            )
+        )
+        sessionStore.saveTokens(res.access, res.refresh, email.trim())
+        res.user
+    }
+
+    suspend fun requestPasswordReset(email: String): AppResult<String> = safeApiCall {
+        api.requestPasswordReset(PasswordResetRequestDto(email.trim())).detail
+    }
+
+    suspend fun logout() {
+        val refresh = sessionStore.getRefreshTokenBlocking()
+        if (!refresh.isNullOrBlank()) {
+            try {
+                api.logout(LogoutRequestDto(refresh))
+            } catch (_: Exception) {
+                // Always clear local session even if server unreachable
+            }
+        }
+        sessionStore.clearTokens()
+    }
+}
+
+class CatalogRepository(private val api: ShopApiService) {
+    suspend fun getCategories(): AppResult<List<Category>> = safeApiCall {
+        api.getCategories().results.map { it.toDomain() }
+    }
+
+    suspend fun getFeaturedProducts(): AppResult<List<Product>> = safeApiCall {
+        api.getFeaturedProducts().map { it.toDomain() }
+    }
+
+    suspend fun getNewArrivals(): AppResult<List<Product>> = safeApiCall {
+        api.getNewArrivals().map { it.toDomain() }
+    }
+
+    suspend fun getProducts(
+        search: String? = null,
+        category: String? = null,
+        ordering: String? = null,
+        onSale: Boolean? = null,
+        inStock: Boolean? = null,
+    ): AppResult<List<Product>> = safeApiCall {
+        api.getProducts(
+            search = search?.takeIf { it.isNotBlank() },
+            category = category?.takeIf { it.isNotBlank() },
+            ordering = ordering,
+            onSale = onSale,
+            inStock = inStock,
+            pageSize = 50,
+        ).results.map { it.toDomain() }
+    }
+
+    suspend fun getProductDetail(idOrSlug: String): AppResult<Product> = safeApiCall {
+        api.getProductDetail(idOrSlug).toDomain()
+    }
+}
+
+class CartRepository(private val api: ShopApiService) {
+    suspend fun getCart(): AppResult<Cart> = safeApiCall { api.getCart().toDomain() }
+
+    suspend fun addItem(productId: String, quantity: Int = 1): AppResult<Cart> = safeApiCall {
+        api.addCartItem(AddCartItemRequestDto(productId, quantity)).toDomain()
+    }
+
+    suspend fun updateItem(itemId: String, quantity: Int): AppResult<Cart> = safeApiCall {
+        api.updateCartItem(itemId, UpdateCartItemRequestDto(quantity)).toDomain()
+    }
+
+    suspend fun removeItem(itemId: String): AppResult<Cart> = safeApiCall {
+        api.removeCartItem(itemId).toDomain()
+    }
+
+    suspend fun clearCart(): AppResult<Cart> = safeApiCall { api.clearCart().toDomain() }
+}
+
+class WishlistRepository(private val api: ShopApiService) {
+    suspend fun getWishlist(): AppResult<List<Product>> = safeApiCall {
+        api.getWishlist().map { it.product.toDomain() }
+    }
+
+    suspend fun add(productId: String): AppResult<Unit> = safeApiCall {
+        api.addToWishlist(WishlistWriteRequestDto(productId))
+    }
+
+    suspend fun remove(productId: String): AppResult<Unit> = safeApiCall {
+        api.removeFromWishlist(productId)
+    }
+
+    suspend fun isFavorite(productId: String): AppResult<Boolean> = safeApiCall {
+        api.getWishlistStatus(productId).isFavorite
+    }
+}
+
+class AddressRepository(private val api: ShopApiService) {
+    suspend fun getAddresses(): AppResult<List<Address>> = safeApiCall {
+        api.getAddresses().results.map { it.toDomain() }
+    }
+
+    suspend fun create(req: AddressRequestDto): AppResult<Address> = safeApiCall {
+        api.createAddress(req).toDomain()
+    }
+
+    suspend fun update(id: String, req: AddressRequestDto): AppResult<Address> = safeApiCall {
+        api.updateAddress(id, req).toDomain()
+    }
+
+    suspend fun delete(id: String): AppResult<Unit> = safeApiCall {
+        api.deleteAddress(id)
+    }
+
+    suspend fun setDefault(id: String): AppResult<Address> = safeApiCall {
+        api.setDefaultAddress(id).toDomain()
+    }
+}
+
+class CheckoutAndOrderRepository(private val api: ShopApiService) {
+    suspend fun previewCheckout(addressId: String): AppResult<CheckoutPreview> = safeApiCall {
+        api.previewCheckout(CheckoutPreviewRequestDto(addressId)).toDomain()
+    }
+
+    suspend fun submitCheckout(
+        addressId: String,
+        paymentMethod: String,
+        notes: String,
+        idempotencyKey: String = UUID.randomUUID().toString(),
+    ): AppResult<Order> = safeApiCall {
+        api.submitCheckout(
+            idempotencyKey = idempotencyKey,
+            body = CheckoutRequestDto(
+                addressId = addressId,
+                paymentMethod = paymentMethod,
+                notes = notes,
+            ),
+        ).order.toDomain()
+    }
+
+    suspend fun getOrders(): AppResult<List<Order>> = safeApiCall {
+        api.getOrders().results.map { it.toDomain() }
+    }
+
+    suspend fun getOrderDetail(id: String): AppResult<Order> = safeApiCall {
+        api.getOrderDetail(id).toDomain()
+    }
+
+    suspend fun cancelOrder(id: String, reason: String = "Cancelled by customer"): AppResult<Order> =
+        safeApiCall { api.cancelOrder(id, CancelOrderRequestDto(reason)).toDomain() }
+}
+
+class PaymentRepository(private val api: ShopApiService) {
+    suspend fun initiate(
+        orderId: String,
+        phoneNumber: String,
+        paymentMethod: String,
+    ): AppResult<PaymentInfo> = safeApiCall {
+        api.initiatePayment(
+            idempotencyKey = UUID.randomUUID().toString(),
+            body = InitiatePaymentRequestDto(orderId, phoneNumber, paymentMethod),
+        ).toDomain()
+    }
+
+    suspend fun verify(paymentId: String): AppResult<PaymentInfo> = safeApiCall {
+        api.verifyPayment(paymentId).toDomain()
+    }
+
+    suspend fun simulate(paymentId: String, outcome: String): AppResult<PaymentInfo> = safeApiCall {
+        api.simulatePayment(paymentId, SimulatePaymentRequestDto(outcome)).toDomain()
+    }
+}
+
+class DeliveryRepository(private val api: ShopApiService) {
+    suspend fun getByOrder(orderId: String): AppResult<DeliveryTracking> = safeApiCall {
+        api.getDeliveryByOrder(orderId).toDomain()
+    }
+}
+
+class NotificationRepository(private val api: ShopApiService) {
+    suspend fun getNotifications(): AppResult<List<AppNotification>> = safeApiCall {
+        api.getNotifications().results.map { it.toDomain() }
+    }
+
+    suspend fun getUnreadCount(): AppResult<Int> = safeApiCall {
+        api.getUnreadNotificationCount().unreadCount
+    }
+
+    suspend fun markRead(id: String): AppResult<AppNotification> = safeApiCall {
+        api.markNotificationRead(id).toDomain()
+    }
+
+    suspend fun markAllRead(): AppResult<Unit> = safeApiCall {
+        api.markAllNotificationsRead()
+    }
+}
+
+class ProfileRepository(private val api: ShopApiService) {
+    suspend fun getProfile(): AppResult<UserProfile> = safeApiCall {
+        api.getProfile().toDomain()
+    }
+
+    suspend fun updateProfile(
+        firstName: String,
+        lastName: String,
+        phoneNumber: String,
+        smsEnabled: Boolean,
+        emailEnabled: Boolean,
+    ): AppResult<UserProfile> = safeApiCall {
+        api.updateProfile(
+            UpdateProfileRequestDto(
+                firstName = firstName.trim(),
+                lastName = lastName.trim(),
+                phoneNumber = phoneNumber.trim(),
+                smsNotificationsEnabled = smsEnabled,
+                emailNotificationsEnabled = emailEnabled,
+            )
+        ).toDomain()
+    }
+}
+
+========== app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\AuthScreens.kt ==========
+
+package com.abubakaryussuf.androidlearning.feature.auth
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.abubakaryussuf.androidlearning.core.common.AppResult
+import com.abubakaryussuf.androidlearning.core.datastore.SessionStore
+import com.abubakaryussuf.androidlearning.data.repository.AuthRepository
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+
+data class AuthUiState(
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val infoMessage: String? = null,
+    val authSuccess: Boolean = false,
+)
+
+class AuthViewModel(
+    private val authRepository: AuthRepository,
+    private val sessionStore: SessionStore,
+) : ViewModel() {
+    private val _uiState = MutableStateFlow(AuthUiState())
+    val uiState: StateFlow<AuthUiState> = _uiState.asStateFlow()
+
+    fun clearMessages() {
+        _uiState.value = _uiState.value.copy(error = null, infoMessage = null)
+    }
+
+    fun consumeSuccess() {
+        _uiState.value = _uiState.value.copy(authSuccess = false)
+    }
+
+    fun login(email: String, password: String) {
+        if (email.isBlank() || password.isBlank()) {
+            _uiState.value = AuthUiState(error = "Please enter both email and password.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = AuthUiState(isLoading = true)
+            when (val res = authRepository.login(email, password)) {
+                is AppResult.Success -> _uiState.value = AuthUiState(authSuccess = true)
+                is AppResult.Error -> _uiState.value = AuthUiState(error = res.message)
+            }
+        }
+    }
+
+    fun register(
+        firstName: String,
+        lastName: String,
+        email: String,
+        phone: String,
+        password: String,
+        confirmPassword: String,
+    ) {
+        if (firstName.isBlank() || email.isBlank() || password.length < 8) {
+            _uiState.value = AuthUiState(error = "Enter your name, valid email, and password (8+ chars).")
+            return
+        }
+        if (password != confirmPassword) {
+            _uiState.value = AuthUiState(error = "Passwords do not match.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = AuthUiState(isLoading = true)
+            when (val res = authRepository.register(firstName, lastName, email, phone, password, confirmPassword)) {
+                is AppResult.Success -> _uiState.value = AuthUiState(authSuccess = true)
+                is AppResult.Error -> _uiState.value = AuthUiState(error = res.message)
+            }
+        }
+    }
+
+    fun requestPasswordReset(email: String) {
+        if (email.isBlank()) {
+            _uiState.value = AuthUiState(error = "Please enter your email address.")
+            return
+        }
+        viewModelScope.launch {
+            _uiState.value = AuthUiState(isLoading = true)
+            when (val res = authRepository.requestPasswordReset(email)) {
+                is AppResult.Success -> _uiState.value = AuthUiState(infoMessage = res.data)
+                is AppResult.Error -> _uiState.value = AuthUiState(error = res.message)
+            }
+        }
+    }
+
+    fun completeOnboarding(onDone: () -> Unit) {
+        viewModelScope.launch {
+            sessionStore.setOnboardingDone(true)
+            onDone()
+        }
+    }
+}
+
+@Composable
+fun SplashScreen(
+    sessionStore: SessionStore,
+    onNavigateOnboarding: () -> Unit,
+    onNavigateLogin: () -> Unit,
+    onNavigateHome: () -> Unit,
+) {
+    LaunchedEffect(Unit) {
+        delay(900)
+        val loggedIn = sessionStore.isLoggedInFlow.first()
+        val onboarded = sessionStore.onboardingDoneFlow.first()
+        when {
+            loggedIn -> onNavigateHome()
+            onboarded -> onNavigateLogin()
+            else -> onNavigateOnboarding()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.primary,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
+                        Color(0xFF042F2E),
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(92.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color.White.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Default.ShoppingBag,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(48.dp),
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(
+                "ShopLocal",
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color.White,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "Modern E-Commerce â€¢ Fast Local Delivery",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.85f),
+            )
+            Spacer(Modifier.height(28.dp))
+            CircularProgressIndicator(color = Color.White, strokeWidth = 3.dp, modifier = Modifier.size(28.dp))
+        }
+    }
+}
+
+@Composable
+fun OnboardingScreen(onFinish: () -> Unit) {
+    val pages = listOf(
+        Triple(Icons.Default.Storefront, "Curated Products", "Browse electronics, fashion, home essentials & more with real-time stock."),
+        Triple(Icons.Default.Payments, "Safe Payments", "Checkout seamlessly with Mobile Money, Card, or Cash on Delivery."),
+        Triple(Icons.Default.LocalShipping, "Tracked Delivery", "Follow every order from confirmation to your doorstep with instant updates."),
+    )
+    var index by remember { mutableIntStateOf(0) }
+    val current = pages[index]
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onFinish) { Text("Skip") }
+        }
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(140.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    current.first,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(72.dp),
+                )
+            }
+            Spacer(Modifier.height(32.dp))
+            Text(
+                current.second,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                current.third,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(24.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                pages.indices.forEach { i ->
+                    Box(
+                        modifier = Modifier
+                            .height(8.dp)
+                            .width(if (i == index) 28.dp else 8.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (i == index) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.outline
+                            )
+                    )
+                }
+            }
+        }
+        Button(
+            onClick = { if (index < pages.lastIndex) index++ else onFinish() },
+            modifier = Modifier.fillMaxWidth().height(54.dp),
+            shape = RoundedCornerShape(14.dp),
+        ) {
+            Text(if (index < pages.lastIndex) "Next" else "Get Started", fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+fun LoginScreen(
+    viewModel: AuthViewModel,
+    onLoginSuccess: () -> Unit,
+    onNavigateRegister: () -> Unit,
+    onNavigateForgotPassword: () -> Unit,
+    onBrowseAsGuest: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsState()
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.authSuccess) {
+        if (state.authSuccess) {
+            viewModel.consumeSuccess()
+            onLoginSuccess()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            Icons.Default.ShoppingBag,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(48.dp),
+        )
+        Spacer(Modifier.height(12.dp))
+        Text("Welcome back", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "Sign in to manage orders, cart, and deliveries.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(24.dp))
+
+        OutlinedTextField(
+            value = email,
+            onValueChange = { email = it; viewModel.clearMessages() },
+            label = { Text("Email address") },
+            leadingIcon = { Icon(Icons.Default.Email, null) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(14.dp))
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it; viewModel.clearMessages() },
+            label = { Text("Password") },
+            leadingIcon = { Icon(Icons.Default.Lock, null) },
+            trailingIcon = {
+                IconButton(onClick = { showPassword = !showPassword }) {
+                    Icon(if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility, null)
+                }
+            },
+            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+            singleLine = true,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onNavigateForgotPassword) { Text("Forgot password?") }
+        }
+        if (state.error != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            ) {
+                Text(
+                    state.error!!,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+        }
+        Button(
+            onClick = { viewModel.login(email, password) },
+            enabled = !state.isLoading,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            if (state.isLoading) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+            else Text("Sign In", fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = {
+                email = "customer@shoplocal.example.com"
+                password = "CustomerPass123!"
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Text("Use Demo Customer Account")
+        }
+        Spacer(Modifier.height(16.dp))
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            Text("New to ShopLocal?", style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = onNavigateRegister) { Text("Create Account", fontWeight = FontWeight.Bold) }
+        }
+        TextButton(onClick = onBrowseAsGuest, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+            Text("Continue browsing catalog")
+        }
+    }
+}
+
+@Composable
+fun RegisterScreen(
+    viewModel: AuthViewModel,
+    onRegisterSuccess: () -> Unit,
+    onBack: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsState()
+    var firstName by remember { mutableStateOf("") }
+    var lastName by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("+255") }
+    var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+
+    LaunchedEffect(state.authSuccess) {
+        if (state.authSuccess) {
+            viewModel.consumeSuccess()
+            onRegisterSuccess()
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+    ) {
+        IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) }
+        Text("Create Account", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "Join ShopLocal for fast checkout & order tracking.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(20.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            OutlinedTextField(
+                value = firstName, onValueChange = { firstName = it },
+                label = { Text("First name") }, singleLine = true,
+                shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f),
+            )
+            OutlinedTextField(
+                value = lastName, onValueChange = { lastName = it },
+                label = { Text("Last name") }, singleLine = true,
+                shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = email, onValueChange = { email = it },
+            label = { Text("Email address") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = phone, onValueChange = { phone = it },
+            label = { Text("Phone number") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = password, onValueChange = { password = it },
+            label = { Text("Password (min 8 chars)") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = confirmPassword, onValueChange = { confirmPassword = it },
+            label = { Text("Confirm password") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+        )
+        if (state.error != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(state.error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = { viewModel.register(firstName, lastName, email, phone, password, confirmPassword) },
+            enabled = !state.isLoading,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            if (state.isLoading) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+            else Text("Create Account", fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+fun ForgotPasswordScreen(viewModel: AuthViewModel, onBack: () -> Unit) {
+    val state by viewModel.uiState.collectAsState()
+    var email by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(24.dp),
+    ) {
+        IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, null) }
+        Spacer(Modifier.height(12.dp))
+        Text("Reset Password", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "Enter the email tied to your account and we'll send reset instructions.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(24.dp))
+        OutlinedTextField(
+            value = email, onValueChange = { email = it; viewModel.clearMessages() },
+            label = { Text("Email address") },
+            leadingIcon = { Icon(Icons.Default.Email, null) },
+            singleLine = true, shape = RoundedCornerShape(12.dp), modifier = Modifier.fillMaxWidth(),
+        )
+        if (state.error != null) {
+            Spacer(Modifier.height(10.dp))
+            Text(state.error!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        if (state.infoMessage != null) {
+            Spacer(Modifier.height(12.dp))
+            Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(10.dp)) {
+                Text(state.infoMessage!!, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        Button(
+            onClick = { viewModel.requestPasswordReset(email) },
+            enabled = !state.isLoading,
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            if (state.isLoading) CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+            else Text("Send Reset Instructions")
+        }
+    }
+}
+
+========== app\src\main\java\com\abubakaryussuf\androidlearning\core\network\ShopApiService.kt ==========
+
+package com.abubakaryussuf.androidlearning.core.network
+
+import com.abubakaryussuf.androidlearning.data.remote.dto.*
+import retrofit2.Response
+import retrofit2.http.*
+
+interface ShopApiService {
+    // Health Check
+    @GET("health/")
+    suspend fun healthCheck(): HealthCheckResponseDto
+    
+    // Auth
+    @POST("auth/register/")
+    suspend fun register(@Body body: RegisterRequestDto): AuthResponseDto
+
+    @POST("auth/login/")
+    suspend fun login(@Body body: LoginRequestDto): AuthResponseDto
+
+    @POST("auth/token/refresh/")
+    fun refreshTokenSync(@Body body: RefreshRequestDto): retrofit2.Call<TokenRefreshResponseDto>
+
+    @POST("auth/logout/")
+    suspend fun logout(@Body body: LogoutRequestDto): DetailResponseDto
+
+    @POST("auth/password-reset/")
+    suspend fun requestPasswordReset(@Body body: PasswordResetRequestDto): DetailResponseDto
+
+    @POST("auth/password-change/")
+    suspend fun changePassword(@Body body: PasswordChangeRequestDto): DetailResponseDto
+
+    // Profile
+    @GET("customers/me/")
+    suspend fun getProfile(): CustomerProfileDto
+
+    @PATCH("customers/me/")
+    suspend fun updateProfile(@Body body: UpdateProfileRequestDto): CustomerProfileDto
+
+    // Categories & Catalog
+    @GET("categories/")
+    suspend fun getCategories(): PaginatedResponseDto<CategoryDto>
+
+    @GET("products/")
+    suspend fun getProducts(
+        @Query("search") search: String? = null,
+        @Query("category") category: String? = null,
+        @Query("min_price") minPrice: String? = null,
+        @Query("max_price") maxPrice: String? = null,
+        @Query("ordering") ordering: String? = null,
+        @Query("in_stock") inStock: Boolean? = null,
+        @Query("on_sale") onSale: Boolean? = null,
+        @Query("page") page: Int = 1,
+        @Query("page_size") pageSize: Int = 20,
+    ): PaginatedResponseDto<ProductDto>
+
+    @GET("products/featured/")
+    suspend fun getFeaturedProducts(): List<ProductDto>
+
+    @GET("products/new-arrivals/")
+    suspend fun getNewArrivals(): List<ProductDto>
+
+    @GET("products/{id}/")
+    suspend fun getProductDetail(@Path("id") idOrSlug: String): ProductDto
+
+    // Cart
+    @GET("cart/")
+    suspend fun getCart(): CartDto
+
+    @DELETE("cart/")
+    suspend fun clearCart(): CartDto
+
+    @POST("cart/items/")
+    suspend fun addCartItem(@Body body: AddCartItemRequestDto): CartDto
+
+    @PATCH("cart/items/{itemId}/")
+    suspend fun updateCartItem(
+        @Path("itemId") itemId: String,
+        @Body body: UpdateCartItemRequestDto,
+    ): CartDto
+
+    @DELETE("cart/items/{itemId}/")
+    suspend fun removeCartItem(@Path("itemId") itemId: String): CartDto
+
+    // Wishlist
+    @GET("wishlist/")
+    suspend fun getWishlist(): List<WishlistItemDto>
+
+    @POST("wishlist/")
+    suspend fun addToWishlist(@Body body: WishlistWriteRequestDto): WishlistItemDto
+
+    @DELETE("wishlist/{productId}/")
+    suspend fun removeFromWishlist(@Path("productId") productId: String): Response<Unit>
+
+    @GET("wishlist/{productId}/status/")
+    suspend fun getWishlistStatus(@Path("productId") productId: String): WishlistStatusDto
+
+    // Addresses
+    @GET("addresses/")
+    suspend fun getAddresses(): PaginatedResponseDto<AddressDto>
+
+    @POST("addresses/")
+    suspend fun createAddress(@Body body: AddressRequestDto): AddressDto
+
+    @PATCH("addresses/{id}/")
+    suspend fun updateAddress(@Path("id") id: String, @Body body: AddressRequestDto): AddressDto
+
+    @DELETE("addresses/{id}/")
+    suspend fun deleteAddress(@Path("id") id: String): Response<Unit>
+
+    @POST("addresses/{id}/set-default/")
+    suspend fun setDefaultAddress(@Path("id") id: String): AddressDto
+
+    // Checkout
+    @POST("checkout/preview/")
+    suspend fun previewCheckout(@Body body: CheckoutPreviewRequestDto): CheckoutPreviewResponseDto
+
+    @POST("checkout/")
+    suspend fun submitCheckout(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body body: CheckoutRequestDto,
+    ): CheckoutSubmitResponseDto
+
+    // Orders
+    @GET("orders/")
+    suspend fun getOrders(@Query("page") page: Int = 1): PaginatedResponseDto<OrderDto>
+
+    @GET("orders/{id}/")
+    suspend fun getOrderDetail(@Path("id") id: String): OrderDto
+
+    @POST("orders/{id}/cancel/")
+    suspend fun cancelOrder(@Path("id") id: String, @Body body: CancelOrderRequestDto): OrderDto
+
+    // Payments
+    @GET("payments/")
+    suspend fun getPayments(): PaginatedResponseDto<PaymentDto>
+
+    @POST("payments/initiate/")
+    suspend fun initiatePayment(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body body: InitiatePaymentRequestDto,
+    ): PaymentDto
+
+    @POST("payments/{id}/verify/")
+    suspend fun verifyPayment(@Path("id") id: String): PaymentDto
+
+    @POST("payments/{id}/simulate/")
+    suspend fun simulatePayment(
+        @Path("id") id: String,
+        @Body body: SimulatePaymentRequestDto,
+    ): PaymentDto
+
+    // Delivery
+    @GET("delivery/zones/")
+    suspend fun getDeliveryZones(): PaginatedResponseDto<DeliveryZoneDto>
+
+    @GET("delivery/by-order/{orderId}/")
+    suspend fun getDeliveryByOrder(@Path("orderId") orderId: String): DeliveryDto
+
+    // Notifications
+    @GET("notifications/")
+    suspend fun getNotifications(): PaginatedResponseDto<NotificationDto>
+
+    @GET("notifications/unread-count/")
+    suspend fun getUnreadNotificationCount(): UnreadCountDto
+
+    @POST("notifications/{id}/read/")
+    suspend fun markNotificationRead(@Path("id") id: String): NotificationDto
+
+    @POST("notifications/read-all/")
+    suspend fun markAllNotificationsRead(): Response<Unit>
+}
+
+FILE NOT FOUND: app\src\main\java\com\abubakaryussuf\androidlearning\feature\auth\SplashScreen.kt
